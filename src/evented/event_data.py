@@ -39,10 +39,9 @@ class EventData(Schema):
         """Wraps core message with configurable template."""
         from jinjarope import Environment
 
-        env = Environment(trim_blocks=True, lstrip_blocks=True, enable_async=True)
-        template = env.from_string(config.template)
-
-        return await template.render_async(
+        env = Environment(trim_blocks=True, lstrip_blocks=True)
+        return env.render_string(
+            config.template,
             source=self.source,
             content=self.to_prompt(),  # Use the core message
             metadata=self.metadata,
