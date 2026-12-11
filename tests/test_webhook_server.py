@@ -1,3 +1,4 @@
+import asyncio
 from http import HTTPStatus
 import logging
 import socket
@@ -39,3 +40,27 @@ def test_invalid_json_is_a_client_error() -> None:
     source = WebhookEventSource(WebhookConfig(name="w", port=8098, path="/hook"))
     response = TestClient(source.app).post("/hook", content=b"{not json")
     assert response.status_code == HTTPStatus.BAD_REQUEST
+
+
+async def test_port_in_use_raises_instead_of_exiting() -> None:
+    # uvicorn calls sys.exit() when it cannot bind; in a task that SystemExit stopped
+    # the caller's whole event loop.
+    import pytest
+
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        config = WebhookConfig(name="w", port=busy.getsockname()[1], path="/hook")
+        with pytest.raises(RuntimeError, match="failed to start"):
+            async with WebhookEventSource(config):
+                pass
+    await asyncio.sleep(0)  # the loop is still alive
+
+
+def test_non_object_json_is_a_client_error() -> None:
+    source = WebhookEventSource(WebhookConfig(name="w", port=8098, path="/hook"))
+    client = TestClient(source.app, raise_server_exceptions=False)
+    for body in (b"[1, 2]", b"3", b"null"):
+        response = client.post("/hook", content=body)
+        assert response.status_code == HTTPStatus.BAD_REQUEST, body
+    assert source._queue.qsize() == 0

@@ -64,6 +64,8 @@ class WebhookEventSource(EventSource):
                 payload = await request.json()
             except ValueError:  # json.JSONDecodeError, UnicodeDecodeError
                 return JSONResponse({"status": "invalid JSON"}, status_code=400)
+            if not isinstance(payload, dict):
+                return JSONResponse({"status": "JSON object expected"}, status_code=400)
             event = WebhookEventData.create(source=self.config.name, payload=payload)
             await self._queue.put(event)
             return {"status": "ok"}
@@ -86,14 +88,24 @@ class WebhookEventSource(EventSource):
         cfg = uvicorn.Config(self.app, host=host, port=self.config.port, log_level="error")
         self.server = uvicorn.Server(config=cfg)
         # serve() only returns on shutdown, so run it in the background.
-        self._server_task = asyncio.create_task(self.server.serve())
+        self._server_task = asyncio.create_task(self._serve(self.server))
         while not self.server.started and not self._server_task.done():
             await asyncio.sleep(0.01)
         if self._server_task.done():
-            self._server_task.result()  # Re-raise startup errors
-            msg = f"Webhook server failed to start on port {self.config.port}"
+            task, self._server_task, self.server = self._server_task, None, None
+            task.result()  # Re-raise startup errors
+            msg = f"Webhook server failed to start on {host}:{self.config.port}"
             raise RuntimeError(msg)
         return self
+
+    async def _serve(self, server: uvicorn.Server) -> None:
+        try:
+            await server.serve()
+        except SystemExit as e:
+            # uvicorn exits the process when it can't start (e.g. the port is in use).
+            # Raised in a task, SystemExit would stop the caller's whole event loop.
+            msg = f"Webhook server failed to start on {self.config.host}:{self.config.port}"
+            raise RuntimeError(msg) from e
 
     async def __aexit__(
         self,
@@ -144,4 +156,5 @@ class WebhookEventSource(EventSource):
             return False
         key = self.config.secret.get_secret_value().encode()
         expected = hmac.new(key, payload, getattr(hashlib, algorithm)).hexdigest()
-        return hmac.compare_digest(digest, expected)
+        # Bytes: compare_digest() raises TypeError for non-ASCII str (header values can be).
+        return hmac.compare_digest(digest.encode(), expected.encode())

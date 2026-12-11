@@ -52,3 +52,12 @@ def test_invalid_signatures_are_rejected(source: WebhookEventSource, headers: di
     response = TestClient(source.app).post("/hook", content=PAYLOAD, headers=headers)
     assert response.status_code == HTTPStatus.UNAUTHORIZED
     assert source._queue.qsize() == 0
+
+
+def test_non_ascii_signature_is_rejected(source: WebhookEventSource) -> None:
+    # hmac.compare_digest() raises TypeError for non-ASCII str: that was a 500.
+    headers = {"X-Hub-Signature-256": "sha256=\xe9".encode("latin-1")}
+    client = TestClient(source.app, raise_server_exceptions=False)
+    response = client.post("/hook", content=PAYLOAD, headers=headers)
+    assert response.status_code == HTTPStatus.UNAUTHORIZED
+    assert source._queue.qsize() == 0
