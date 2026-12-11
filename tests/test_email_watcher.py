@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from aioimaplib.imap_testing_server import MockImapServer
 
+    from evented.base import EventSource
     from evented.event_data import EmailEventData
 
 
@@ -124,3 +125,33 @@ async def test_search_criteria() -> None:
     assert source._build_search_criteria() == 'UNSEEN FROM "a\\"b\\\\c" SUBJECT "hi"'
     assert EmailEventSource(_config(1))._build_search_criteria() == "UNSEEN"
     assert EmailEventSource(_config(1, mark_seen=False))._build_search_criteria() == "UNSEEN"
+
+
+async def test_cancelling_the_event_iteration_propagates(
+    imap: tuple[MockImapServer, int],
+) -> None:
+    _, port = imap
+    async with EmailEventSource(_config(port)) as source:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(_drain(source), 0.3)
+
+
+async def test_failed_enter_logs_out(
+    imap: tuple[MockImapServer, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, port = imap
+
+    def select_missing(self: Any, tag: str, *args: str) -> None:
+        self.send_tagged_line(tag, "NO Mailbox does not exist")
+
+    monkeypatch.setattr(_mock().ImapProtocol, "select", select_missing)
+    source = EmailEventSource(_config(port, folder="Missing"))
+    with pytest.raises(RuntimeError, match="Missing"):
+        await source.__aenter__()
+    # The connection was left open (logged in) before.
+    await asyncio.wait_for(server.wait_state("LOGOUT", USER), 2)
+
+
+async def _drain(source: EventSource) -> None:
+    async for _ in source.events():
+        pass

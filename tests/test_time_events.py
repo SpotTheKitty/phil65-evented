@@ -1,11 +1,16 @@
 """Tests for time-based event source."""
 
 import asyncio
+from typing import TYPE_CHECKING
 
 import pytest
 
 from evented.timed_watcher import TimeEventSource
 from evented_config import TimeEventConfig
+
+
+if TYPE_CHECKING:
+    from evented.base import EventSource
 
 
 @pytest.mark.asyncio
@@ -176,3 +181,17 @@ def test_invalid_cron_expressions():
         # Validation should happen in __aenter__
         with pytest.raises(ValueError):  # noqa: PT011
             asyncio.run(source.__aenter__())
+
+
+async def test_cancelling_the_event_iteration_propagates() -> None:
+    # The generator swallowed the CancelledError and ended normally, so an
+    # asyncio.timeout() around the iteration never raised.
+    config = TimeEventConfig(name="t", schedule="0 0 1 1 *", prompt="x")
+    async with TimeEventSource(config) as source:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(_drain(source), 0.05)
+
+
+async def _drain(source: EventSource) -> None:
+    async for _ in source.events():
+        pass

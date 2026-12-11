@@ -48,18 +48,26 @@ class EmailEventSource(EventSource):
             )
         else:
             self._client = aioimaplib.IMAP4(self.config.host, self.config.port)
-        await self._client.wait_hello_from_server()
-        response = await self._client.login(
-            self.config.username, self.config.password.get_secret_value()
-        )
+        try:
+            await self._connect(self._client)
+        except BaseException:
+            # A failed __aenter__ gets no __aexit__: don't leave the connection open.
+            client, self._client = self._client, None
+            with contextlib.suppress(Exception):
+                await client.logout()
+            raise
+        return self
+
+    async def _connect(self, client: aioimaplib.IMAP4) -> None:
+        await client.wait_hello_from_server()
+        response = await client.login(self.config.username, self.config.password.get_secret_value())
         if response.result != "OK":
             msg = f"IMAP login failed: {_text(response.lines)}"
             raise RuntimeError(msg)
-        response = await self._client.select(self.config.folder)
+        response = await client.select(self.config.folder)
         if response.result != "OK":
             msg = f"Cannot select folder {self.config.folder!r}: {_text(response.lines)}"
             raise RuntimeError(msg)
-        return self
 
     async def __aexit__(
         self,
@@ -159,8 +167,6 @@ class EmailEventSource(EventSource):
 
                 await self._wait(self.config.check_interval)
 
-            except asyncio.CancelledError:
-                break
             except Exception:
                 logger.exception("Error checking emails")
                 await self._wait(self.config.check_interval)

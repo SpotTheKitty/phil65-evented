@@ -1,6 +1,7 @@
 """Time-based event source for scheduling agent actions."""
 
 import asyncio
+import contextlib
 from datetime import datetime
 from typing import TYPE_CHECKING, Self
 
@@ -58,13 +59,9 @@ class TimeEventSource(EventSource):
             next_run = cron.get_next(datetime)
             delay = (next_run - now).total_seconds()  # Sleep until next run
             if delay > 0:
-                try:
-                    # Wake up early when stopped instead of yielding one more event.
+                # Wake up early when stopped instead of yielding one more event.
+                with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._stop_event.wait(), delay)
-                except TimeoutError:
-                    pass
-                except asyncio.CancelledError:
-                    break
             if self._stop_event.is_set():
                 break
 
