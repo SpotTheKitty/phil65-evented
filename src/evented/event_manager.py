@@ -301,8 +301,13 @@ class EventManager:
         """Allow using manager as async context manager."""
         if not self.enabled:
             return self
-        for trigger in self.configs:
-            await self.add_source(trigger)
+        try:
+            for trigger in self.configs:
+                await self.add_source(trigger)
+        except BaseException:
+            # `async with` calls no __aexit__ when __aenter__ raises: stop what started.
+            await self.cleanup()
+            raise
         return self
 
     async def __aexit__(self, *exc: object):

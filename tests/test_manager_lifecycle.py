@@ -104,3 +104,17 @@ async def test_tracked_sync_function_keeps_its_emit_task() -> None:
     gc.collect()
     await asyncio.sleep(0.1)
     assert len(events) == 1
+
+
+async def test_failed_enter_stops_the_sources_already_started() -> None:
+    import pytest
+
+    good = TimeEventConfig(name="good", schedule="0 0 1 1 *", prompt="x")
+    bad = TimeEventConfig(name="bad", schedule="not a cron", prompt="x")
+    manager = EventManager([good, bad])
+    with pytest.raises(RuntimeError, match="bad"):
+        async with manager:
+            pass
+    # `async with` never calls __aexit__ when __aenter__ raises.
+    assert manager._sources == {}
+    assert _processor_tasks() == []
