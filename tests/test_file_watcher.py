@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import PurePath
 from typing import TYPE_CHECKING
 
 import pytest
@@ -68,9 +69,10 @@ def test_extension_filter_normalizes_dots() -> None:
 
     watch_filter = ExtensionFilter(["py", ".md"])
     assert watch_filter.extensions == (".py", ".md")
-    assert watch_filter(Change.modified, "/x/a.py")
-    assert not watch_filter(Change.modified, "/x/a.txt")
-    assert not watch_filter(Change.modified, "/x/__pycache__/a.py")  # default ignores
+    # watchfiles splits paths on os.sep: build them with the platform's separator
+    assert watch_filter(Change.modified, str(PurePath("x", "a.py")))
+    assert not watch_filter(Change.modified, str(PurePath("x", "a.txt")))
+    assert not watch_filter(Change.modified, str(PurePath("x", "__pycache__", "a.py")))
 
 
 async def test_events_before_enter_raise() -> None:
