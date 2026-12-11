@@ -46,7 +46,7 @@ Flow: config -> `EventSource.from_config` -> `async with source` -> `events()` -
 | Event payload types / prompt text | `src/evented/event_data.py` |
 | Callback dispatch, decorators | `src/evented/event_manager.py` |
 | Public API | `src/evented/__init__.py`, `src/evented_config/__init__.py` |
-| Tests | `tests/` (`test_manager.py`, `test_factory.py`, `test_time_events.py`, `test_context_managers.py`) |
+| Tests | `tests/` (one file per source: `test_file_watcher.py`, `test_webhook_*.py`, `test_email_watcher.py`, `test_time_events.py`; manager: `test_manager*.py`; `test_events_and_helpers.py`) |
 | CI | `.github/workflows/build.yml`, `.github/workflows/documentation.yml` |
 | Task shortcuts | `duties.py` |
 
@@ -54,7 +54,7 @@ Flow: config -> `EventSource.from_config` -> `async with source` -> `events()` -
 
 ```bash
 uv sync --all-extras                 # setup (default groups: dev, lint, docs)
-uv run pytest                        # tests (asyncio_mode = "auto")
+uv run pytest -n auto                # tests (asyncio_mode = "auto", pytest-xdist)
 uv run ruff check . && uv run ruff format --check .
 uv run ty check                      # type check, checks src/ only; warnings fail CI
 uv run deptry src                    # declared vs imported dependencies
@@ -63,8 +63,10 @@ uv run duty lint                     # ruff fix + format + ty
 uv build
 ```
 
-CI (`build.yml`) runs `uv sync --all-extras --no-group docs --no-group lint`, ruff, `ty check`
-and pytest with coverage on Linux/macOS/Windows for 3.13 and 3.14 (3.14 may fail).
+CI (`build.yml`): one lint job (ruff check + format, `ty check`), then `pytest -n auto` on
+Linux/macOS/Windows for 3.14 and 3.15, plus 3.16 (pre-release) and free-threaded 3.14t, both
+allowed to fail. Branch pushes run a core matrix (Linux 3.14, 3.15, 3.14t; Windows 3.14); tags, PRs
+and the weekly run the full one. Coverage only in the Linux 3.14 job.
 
 ## Conventions
 
@@ -101,4 +103,12 @@ and pytest with coverage on Linux/macOS/Windows for 3.13 and 3.14 (3.14 may fail
 - `EventManager.poll()` registers observers in `_observers`, but nothing dispatches to them yet.
 - `EventManager` keeps one processing task per source (`_tasks`); `remove_source()` cancels
   and awaits it before exiting the source.
-- Pre-commit (prek) runs ruff, ty and the full pytest suite on every commit.
+- Hooks (prek): ruff and ty on every commit, the full pytest suite on push (`prek install`
+  sets up the pre-push hook).
+- Sources must let `CancelledError` propagate out of `events()` (don't catch it to end the
+  generator): `EventManager.remove_source()` and callers' timeouts rely on it.
+- `FileWatchConfig.ignore_paths` are absolute path prefixes (watchfiles `DefaultFilter`), not
+  glob patterns. Without `extensions` and `ignore_paths` no filter is applied at all (not even
+  watchfiles' default ignores of `.git`, `__pycache__`, ...).
+- uvicorn calls `sys.exit()` when it cannot bind; `WebhookEventSource._serve` turns that into
+  `RuntimeError` (SystemExit in a task would stop the caller's event loop).

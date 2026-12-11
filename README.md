@@ -39,7 +39,7 @@ pip install evented          # core (config models, manager, event types)
 pip install "evented[all]"   # + watchfiles, fastapi/uvicorn, aioimaplib, croniter
 ```
 
-Requires Python 3.13+. The backends of the sources are optional dependencies; the `all` extra
+Requires Python 3.14+. The backends of the sources are optional dependencies; the `all` extra
 installs all of them.
 
 ## Quickstart
