@@ -8,7 +8,7 @@ from evented.event_data import FileEventData
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator, Callable
     from types import TracebackType
 
     from watchfiles import Change
@@ -60,10 +60,14 @@ class FileSystemEventSource(EventSource):
         from watchfiles.main import awatch
 
         self._stop_event = asyncio.Event()
-        watch_filter = None  # Create filter from extensions if provided
+        watch_filter: Callable[[Change, str], bool] | None = None
         if self.config.extensions:
             to_ignore = self.config.ignore_paths
             watch_filter = ExtensionFilter(self.config.extensions, ignore_paths=to_ignore)
+        elif self.config.ignore_paths:
+            from watchfiles.filters import DefaultFilter
+
+            watch_filter = DefaultFilter(ignore_paths=self.config.ignore_paths)
 
         self._watch = awatch(
             *self.config.paths,

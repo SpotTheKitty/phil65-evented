@@ -78,10 +78,10 @@ class FileWatchConfig(EventSourceConfig):
     """File / folder content change events."""
 
     paths: list[str] = Field(
-        examples=[["./src", "./docs"], ["/home/user/projects"], ["*.py", "config/*.yaml"]],
+        examples=[["./src", "./docs"], ["/home/user/projects"], ["config/settings.yaml"]],
         title="Watch paths",
     )
-    """Paths or patterns to watch for changes."""
+    """Files or directories to watch for changes (no glob patterns)."""
 
     extensions: list[str] | None = Field(
         default=None,
@@ -92,10 +92,13 @@ class FileWatchConfig(EventSourceConfig):
 
     ignore_paths: list[str] | None = Field(
         default=None,
-        examples=[["__pycache__", ".git"], ["node_modules"], ["*.tmp"]],
-        title="Ignore patterns",
+        examples=[["/home/user/projects/build"], ["/srv/app/node_modules", "/srv/app/.cache"]],
+        title="Ignore paths",
     )
-    """Paths or patterns to ignore."""
+    """Paths to ignore: a change is skipped when its path starts with one of them.
+
+    Changes are reported with absolute paths, so give absolute ones (no glob patterns).
+    """
 
     recursive: bool = Field(default=True, title="Recursive watching")
     """Whether to watch subdirectories."""
